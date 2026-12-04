@@ -1,0 +1,71 @@
+#!/usr/bin/env bash
+# Launch a NixOS GUI desktop nested inside the WSL-2 (WSLg) Wayland server.
+set -euo pipefail
+
+usage() {
+  cat <<USAGE
+Usage: ${0##*/} [options] <desktop>
+       ${0##*/} --list
+
+Desktops: gnome plasma xfce cinnamon mate lxqt budgie pantheon enlightenment
+
+Options:
+  -f, --fullscreen     Show the desktop fullscreen (default)
+  -w, --width N        Window width in pixels  (implies windowed mode)
+  -H, --height N       Window height in pixels (implies windowed mode)
+  -s, --scale N        Output scale factor (default 1)
+  -n, --dry-run        Print the command instead of running it
+  -l, --list           List supported desktops
+  -h, --help           Show this help
+USAGE
+}
+
+declare -A SESSION=(
+  [gnome]=gnome-session [plasma]=startplasma-wayland [xfce]=startxfce4
+  [cinnamon]=cinnamon-session [mate]=mate-session [lxqt]=startlxqt
+  [budgie]=budgie-desktop [pantheon]=gala [enlightenment]=enlightenment_start
+)
+
+fullscreen=1 width=1280 height=800 scale=1 dry=0 desktop=""
+while [ $# -gt 0 ]; do
+  case $1 in
+    -f|--fullscreen) fullscreen=1 ;;
+    -w|--width)  width=${2:?missing width};  fullscreen=0; shift ;;
+    -H|--height) height=${2:?missing height}; fullscreen=0; shift ;;
+    -s|--scale)  scale=${2:?missing scale}; shift ;;
+    -n|--dry-run) dry=1 ;;
+    -l|--list) printf '%s\n' "${!SESSION[@]}" | sort; exit 0 ;;
+    -h|--help) usage; exit 0 ;;
+    -*) echo "Unknown option: $1" >&2; usage >&2; exit 2 ;;
+    *) desktop=$1 ;;
+  esac
+  shift
+done
+
+[ -n "$desktop" ] || { usage >&2; exit 2; }
+[ -n "${SESSION[$desktop]:-}" ] || { echo "Unsupported desktop: $desktop" >&2; exit 2; }
+[[ $width$height$scale =~ ^[0-9]+$ ]] || { echo "width/height/scale must be integers" >&2; exit 2; }
+
+# WSLg provides the parent Wayland server
+export XDG_RUNTIME_DIR=${XDG_RUNTIME_DIR:-/run/user/$(id -u)}
+export WAYLAND_DISPLAY=${WAYLAND_DISPLAY:-wayland-0}
+
+cmd=(weston --backend=wayland --socket="nested-$desktop" --width="$width" --height="$height" --scale="$scale")
+[ "$fullscreen" = 1 ] && cmd+=(--fullscreen)
+cmd+=(--shell=desktop)
+inner="${SESSION[$desktop]}"
+
+if [ "$dry" = 1 ]; then
+  echo "WAYLAND_DISPLAY=nested-$desktop (inside ${cmd[*]}) -> $inner"
+  exit 0
+fi
+
+# Start nested compositor, then run the desktop session inside it
+"${cmd[@]}" &
+comp=$!
+trap 'kill "$comp" 2>/dev/null || true' EXIT
+for _ in $(seq 50); do
+  [ -S "$XDG_RUNTIME_DIR/nested-$desktop" ] && break
+  sleep 0.1
+done
+WAYLAND_DISPLAY="nested-$desktop" XDG_SESSION_TYPE=wayland dbus-run-session "$inner"
