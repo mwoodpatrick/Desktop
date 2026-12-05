@@ -1,19 +1,25 @@
 #!/usr/bin/env bash
-# Launch a NixOS GUI desktop nested inside the WSL-2 (WSLg) Wayland server.
+# Launch a [Weston](https://gitlab.freedesktop.org/wayland/weston) NixOS GUI desktop nested inside the WSL-2 (WSLg) Wayland server.
+# [Wayland](https://wayland.freedesktop.org)
+# [Weston](https://gitlab.freedesktop.org/wayland/weston)
+# [Bug reports](https://gitlab.freedesktop.org/wayland/weston/issues/)
+
 set -euo pipefail
 
 dt_root="$WSL_DT_ROOT_DIR/$WSL_DT"
 session_script="$dt_root/session_launch.bash"
-echo "Would launch Weston Desktop"
 
 cmd=(weston --backend=wayland --socket="nested-$WSL_DT" --width="$WSL_DT_WIDTH" --height="$WSL_DT_HEIGHT" --scale="$WSL_DT_SCALE")
 [ "$WSL_DT_FULLSCREEN" = 1 ] && cmd+=(--fullscreen)
 cmd+=(--shell=desktop)
 
 if [ "$WSL_DT_DRY" = 1 ]; then
-  echo "launching desktop: $cmd"
+  echo "--dry specified $WSL_DT desktop launch command: $cmd"
   exit 0
 fi
+
+echo "Launching $WSL_DT Desktop"
+export GDK_DEBUG=opengl,vulkan
 
 # Start nested compositor, then run the desktop session inside it
 "${cmd[@]}" &

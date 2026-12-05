@@ -5,5 +5,6 @@ set -euo pipefail
 echo "launching desktop session"
 
 # [ghostty config](https://ghostty.org/docs/config/reference)
-GHOSTTY_LOG=error ghostty
+export GHOSTTY_LOG=off # error 
+ghostty
 
