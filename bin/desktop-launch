@@ -1,17 +1,26 @@
 #!/usr/bin/env bash
 # Launch a NixOS GUI desktop nested inside the WSL-2 (WSLg) Wayland server.
 set -euo pipefail
-set -x
 
 usage() {
   cat <<USAGE
-Usage: ${0##*/} [options] <desktop>
+Usage: ${0##*/} [options] [<desktop>] [<session>]
        ${0##*/} --list
 
-Desktops: gnome plasma xfce cinnamon mate lxqt budgie pantheon enlightenment
+Desktops: 
+    terminal
+    weston
+    gnome 
+    plasma 
+    xfce 
+    cinnamon 
+    mate 
+    lxqt 
+    budgie 
+    pantheon 
+    enlightenment
 
 Options:
-  -f, --fullscreen     Show the desktop fullscreen (default)
   -w, --width N        Window width in pixels  (implies windowed mode)
   -H, --height N       Window height in pixels (implies windowed mode)
   -s, --scale N        Output scale factor (default 1)
@@ -33,25 +42,40 @@ rm -f "$log"
 exec > >(tee -a "$log") 2>&1
 set -x
 
-fullscreen=1 width=1280 height=800 scale=1 dry=0 desktop=""
+# WSLg provides the parent Wayland server
+export XDG_RUNTIME_DIR=${XDG_RUNTIME_DIR:-/run/user/$(id -u)}
+export WAYLAND_DISPLAY=${WAYLAND_DISPLAY:-wayland-0}
+export WSL_DT="terminal"
+export WSL_DT_SESSION="terminal"
+export WSL_DT_TERMINAL="ghostty"
+export WSL_DT_FULLSCREEN=1
+export WSL_DT_WIDTH=1024
+export WSL_DT_HEIGHT=768
+export WSL_DT_SCALE=1
+export WSL_DT_DRY=0
+export WSL_DT_ROOT_DIR=$dir
+
 while [ $# -gt 0 ]; do
   case $1 in
-  -f | --fullscreen) fullscreen=1 ;;
   -w | --width)
-    width=${2:?missing width}
-    fullscreen=0
+    WSL_DT_WIDTH=${2:?missing width}
+    WSL_DT_FULLSCREEN=0
     shift
     ;;
   -H | --height)
-    height=${2:?missing height}
-    fullscreen=0
+    WSL_DT_HEIGHT=${2:?missing height}
+    WSL_DT_FULLSCREEN=0
     shift
     ;;
   -s | --scale)
-    scale=${2:?missing scale}
+    WSL_DT_SCALE=${2:?missing scale}
     shift
     ;;
-  -n | --dry-run) dry=1 ;;
+-t | --terminal)
+    WSL_DT_TERMINAL=${2:?missing terminal}
+    shift
+    ;;
+  -n | --dry-run) WSL_DT_DRY=1 ;;
   -l | --list)
     printf '%s\n' "${!SESSION[@]}" | sort
     exit 0
@@ -65,39 +89,36 @@ while [ $# -gt 0 ]; do
     usage >&2
     exit 2
     ;;
-  *) desktop=$1 ;;
+  *)
+    break
+      ;;
   esac
   shift
 done
 
-[ -n "$desktop" ] || {
-  usage >&2
-  exit 2
-}
-[[ $width$height$scale =~ ^[0-9]+$ ]] || {
+if [ $# -gt 0 ]; then
+  WSL_DT=$1
+  shift
+fi
+
+if [ $# -gt 0 ]; then
+  WSL_DT_SESSION=$1
+  shift
+fi
+
+[[ $WSL_DT_WIDTH$WSL_DT_HEIGHT$WSL_DT_SCALE =~ ^[0-9]+$ ]] || {
   echo "width/height/scale must be integers" >&2
   exit 2
 }
 
-# WSLg provides the parent Wayland server
-export XDG_RUNTIME_DIR=${XDG_RUNTIME_DIR:-/run/user/$(id -u)}
-export WAYLAND_DISPLAY=${WAYLAND_DISPLAY:-wayland-0}
 
-export WSL_DT=$desktop
-export WSL_DT_FULLSCREEN=$fullscreen
-export WSL_DT_WIDTH=$width
-export WSL_DT_HEIGHT=$height
-export WSL_DT_SCALE=$scale
-export WSL_DT_DRY=$dry
-export WSL_DT_ROOT_DIR=$dir
-
-launch_script="$dir/$desktop/desktop_launch.bash"
+launch_script="$dir/$WSL_DT/desktop_launch.bash"
 echo "launch_script=$launch_script"
 if [[ -f "$launch_script" && -x "$launch_script" ]]; then
   "$launch_script"
-  echo "Desktop $desktop completed $?"
+  echo "Desktop $WSL_DT completed $?"
   exit $?
 else
-  echo "Unsupported desktop: $desktop" >&2
+  echo "Unsupported desktop: $WSL_DT" >&2
   exit 2
 fi
