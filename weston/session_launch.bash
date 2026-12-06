@@ -4,7 +4,4 @@ set -euo pipefail
 
 echo "launching desktop session"
 
-# [ghostty config](https://ghostty.org/docs/config/reference)
-export GHOSTTY_LOG=off # error 
-ghostty
-
+$WSL_DT_SESSION
