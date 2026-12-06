@@ -21,8 +21,9 @@ Desktops:
     enlightenment
 
 Options:
+  -W, --windowed       Run as a window on the root Wayland server
   -w, --width N        Window width in pixels  (implies windowed mode)
-  -H, --height N       Window height in pixels (implies windowed mode)
+  -h, --height N       Window height in pixels (implies windowed mode)
   -s, --scale N        Output scale factor (default 1)
   -n, --dry-run        Print the command instead of running it
   -l, --list           List supported desktops
@@ -57,12 +58,15 @@ export WSL_DT_ROOT_DIR=$dir
 
 while [ $# -gt 0 ]; do
   case $1 in
+  -W | --windowed)
+    WSL_DT_FULLSCREEN=0
+    ;;
   -w | --width)
     WSL_DT_WIDTH=${2:?missing width}
     WSL_DT_FULLSCREEN=0
     shift
     ;;
-  -H | --height)
+  -h | --height)
     WSL_DT_HEIGHT=${2:?missing height}
     WSL_DT_FULLSCREEN=0
     shift
@@ -71,7 +75,7 @@ while [ $# -gt 0 ]; do
     WSL_DT_SCALE=${2:?missing scale}
     shift
     ;;
--t | --terminal)
+  -t | --terminal)
     WSL_DT_TERMINAL=${2:?missing terminal}
     shift
     ;;
@@ -80,7 +84,7 @@ while [ $# -gt 0 ]; do
     printf '%s\n' "${!SESSION[@]}" | sort
     exit 0
     ;;
-  -h | --help)
+  --help)
     usage
     exit 0
     ;;
@@ -91,7 +95,7 @@ while [ $# -gt 0 ]; do
     ;;
   *)
     break
-      ;;
+    ;;
   esac
   shift
 done
@@ -110,7 +114,6 @@ fi
   echo "width/height/scale must be integers" >&2
   exit 2
 }
-
 
 launch_script="$dir/$WSL_DT/desktop_launch.bash"
 echo "launch_script=$launch_script"
