@@ -2,6 +2,9 @@
 # Nested Weston compositor running on top of WSLg's wayland-0
 Description=Nested Weston Wayland Compositor (nix shell)
 After=default.target
+# Allow up to 5 restarts within 60 seconds before marking failed
+StartLimitIntervalSec=60
+StartLimitBurst=5
 
 [Service]
 Type=simple
@@ -11,6 +14,10 @@ ExecStartPre=/usr/bin/env bash -c 'mkdir -p "$XDG_RUNTIME_DIR"; [ -d /mnt/wslg/r
 ; Semicolon comments are also valid in systemd unit files
 ; saved args  --backend=wayland --socket=nested-weston --scale=1 --fullscreen
 ExecStart=/run/current-system/sw/bin/nix shell nixpkgs#weston nixpkgs#vanilla-dmz -c bash -c 'DMZ_ICON="$(find /nix/store -maxdepth 4 -path "*/share/icons/Vanilla-DMZ" -print -quit 2>/dev/null)"; [ -n "$DMZ_ICON" ] && export XCURSOR_PATH="$(dirname "$DMZ_ICON")"; exec weston $WESTON_ARGS'
+Restart=on-failure
+RestartSec=2
+
+# Restart automatically if weston crashes or exits non-zero (use "always" to restart even on clean exit)
 Restart=on-failure
 RestartSec=2
 

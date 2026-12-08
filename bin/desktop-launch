@@ -1,14 +1,22 @@
 #!/usr/bin/env bash
 # Launch a NixOS GUI desktop nested inside the WSL-2 (WSLg) Wayland server.
-# TODO: Add debuggin option
+# TODO:
+#   Add debuggin option
+#   Add action to start, stop, restart, status
 set -euo pipefail
 
 export WSL_DT_TERMINAL="ghostty"
 
 usage() {
   cat <<USAGE
-Usage: ${0##*/} [options] [<desktop>] [<session>]
+Usage: ${0##*/} [options] <action> [<desktop>] [<session args> ...]
        ${0##*/} --list
+
+Actions:
+    start
+    stop
+    restart
+    status
 
 Desktops: 
     terminal
@@ -49,13 +57,14 @@ mkdir -p "$WSL_DT_LOG_DIR"
 rm -f "$WSL_DT_LOG_ROOT/logs"
 ln -s $WSL_DT_LOG_DIR "$WSL_DT_LOG_ROOT/logs"
 exec > >(tee "$WSL_DT_LOG") 2>&1
-printf 'Command: %q' "$0"
-printf ' %q' "$@"
-printf '\n'
+
+[[ -n "${WSL_DT_DEBUG:-}" ]] && printf 'Command: %q' "$0"
+[[ -n "${WSL_DT_DEBUG:-}" ]] && printf ' %q' "$@"
+[[ -n "${WSL_DT_DEBUG:-}" ]] && printf '\n'
 
 export WSL_DT_ROOT_DIR="$(dirname $(dirname "$(realpath "${BASH_SOURCE[0]}")"))"
 
-set -x
+[[ -n "${WSL_DT_DEBUG:-}" ]] && set -x
 
 # WSLg provides the parent Wayland server
 export XDG_RUNTIME_DIR=${XDG_RUNTIME_DIR:-/run/user/$(id -u)}
@@ -128,20 +137,74 @@ while [ $# -gt 0 ]; do
 done
 
 if [ $# -gt 0 ]; then
+  export WSL_DT_ACTION=$1
+  shift
+else
+  echo "Unspecified action" >&2
+  usage >&2
+  exit 2
+fi
+
+case "$WSL_DT_ACTION" in
+start | stop | restart | status)
+  [[ -n "${WSL_DT_DEBUG:-}" ]] && echo "Valid action: $WSL_DT_ACTION"
+  ;;
+*)
+  echo "Invalid action: $WSL_DT_ACTION should be one of {start|stop|restart|status}" >&2
+  exit 1
+  ;;
+esac
+
+if [ $# -gt 0 ]; then
   WSL_DT=$1
   shift
 fi
 
+export WSL_DT_UNIT="${WSL_DT}.service"
+
 export WSL_DT_DESKTOP_DIR="$WSL_DT_ROOT_DIR/$WSL_DT"
 
-launch_script="$WSL_DT_DESKTOP_DIR/desktop_launch.bash"
-echo "launch_script=$launch_script"
-if [[ -f "$launch_script" && -x "$launch_script" ]]; then
-  echo "Launching desktop ..."
-  "$launch_script" "$@"
-  echo "Desktop $WSL_DT completed $?"
-  exit $?
-else
-  echo "Unsupported desktop: $WSL_DT" >&2
-  exit 2
-fi
+function desktop_start {
+  launch_script="$WSL_DT_DESKTOP_DIR/desktop_launch.bash"
+  [[ -n "${WSL_DT_DEBUG:-}" ]] && echo "launch_script=$launch_script"
+  if [[ -f "$launch_script" && -x "$launch_script" ]]; then
+    [[ -n "${WSL_DT_DEBUG:-}" ]] && echo "Launching $WSL_DT desktop ..."
+    "$launch_script" "$@"
+    [[ -n "${WSL_DT_DEBUG:-}" ]] && echo "Desktop $WSL_DT completed $?"
+    exit $?
+  else
+    echo "Unsupported desktop: $WSL_DT" >&2
+    exit 2
+  fi
+}
+
+function desktop_stop {
+  systemctl --user stop $WSL_DT_UNIT
+}
+
+function desktop_restart {
+  systemctl --user restart $WSL_DT_UNIT
+}
+
+function desktop_status {
+  systemctl --user status $WSL_DT_UNIT --no-pager -n 5
+}
+
+case "$WSL_DT_ACTION" in
+start)
+  desktop_start
+  ;;
+stop)
+  desktop_stop
+  ;;
+restart)
+  desktop_restart
+  ;;
+status)
+  desktop_status
+  ;;
+*)
+  echo "Unsupported action: $WSL_DT_ACTION should be one of {start|stop|restart|status}" >&2
+  exit 1
+  ;;
+esac

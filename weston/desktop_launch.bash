@@ -3,11 +3,16 @@
 # [Wayland](https://wayland.freedesktop.org)
 # [Weston](https://gitlab.freedesktop.org/wayland/weston)
 # [Bug reports](https://gitlab.freedesktop.org/wayland/weston/issues/)
-
-# Wayland isolates clipboards per compositor
+# Note: Wayland isolates clipboards per compositor
+# TODO:
+#   Add support for X11 apps
+#   Add support for debugging
+#   Test Lua and other shells
+#   Fix Firefox menu
+#   Add support for restarting service if desktop terminates
 
 set -euo pipefail
-set -x
+[[ -n "${WSL_DT_DEBUG:-}" ]] && set -x
 
 WSL_DT_SHELL="desktop"
 
@@ -37,22 +42,21 @@ fi
 
 # TODO: $XDG_CONFIG_HOME/systemd/user/ does not seem to work
 systemdir="~/.config/systemd/user"
-UNIT="weston.service"
 mkdir -p $systemdir
-cp -sf $WSL_DT_DESKTOP_DIR/$UNIT $systemdir
+cp -sf $WSL_DT_DESKTOP_DIR/$WSL_DT_UNIT $systemdir
 
-echo "Starting $WSL_DT Desktop service"
+[[ -n "${WSL_DT_DEBUG:-}" ]] && echo "Starting $WSL_DT Desktop service"
 
-if OUTPUT=$(systemd-analyze --user verify "$systemdir/$UNIT" 2>&1); then
-  echo "OK: $UNIT verified cleanly."
+if OUTPUT=$(systemd-analyze --user verify "$systemdir/$WSL_DT_UNIT" 2>&1); then
+  [[ -n "${WSL_DT_DEBUG:-}" ]] && echo "OK: $WSL_DT_UNIT verified cleanly."
   systemctl --user daemon-reload
   systemctl --user set-environment WESTON_ARGS="${args[*]}"
-  systemctl --user show-environment
-  systemctl --user restart $UNIT
-  # systemctl --user status $UNIT --no-pager
-  systemctl --user status $UNIT --no-pager -n 5
+  [[ -n "${WSL_DT_DEBUG:-}" ]] && systemctl --user show-environment
+  systemctl --user restart $WSL_DT_UNIT
+  # systemctl --user status $WSL_DT_UNIT --no-pager
+  systemctl --user status $WSL_DT_UNIT --no-pager -n 5
 else
-  echo "ERROR: Verification failed for $UNIT:" >&2
+  echo "ERROR: Verification failed for $WSL_DT_UNIT:" >&2
   echo "$OUTPUT" >&2
   exit 1
 fi
