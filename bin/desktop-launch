@@ -7,17 +7,32 @@ set -euo pipefail
 
 export WSL_DT_TERMINAL="ghostty"
 
-usage() {
+desktop_usage() {
   cat <<USAGE
 Usage: ${0##*/} [options] <action> [<desktop>] [<session args> ...]
        ${0##*/} --list
 
 Actions:
+    help
     start
     stop
     restart
     status
 
+Options:
+  -h, --height N          Window height in pixels (implies windowed mode)
+  -c, --cleanlogs         Clear old log files
+  -l, --list              List supported desktops
+  -n, --dry-run           Print the command instead of running it
+  -s, --scale N           Output scale factor (default 1)
+  -t, --terminal <name>   Specify default terminal emulator (default $WSL_DT_TERMINAL)
+  -W, --windowed          Run as a window on the root Wayland server
+  -w, --width N           Window width in pixels  (implies windowed mode)
+
+USAGE
+  if ((${desktop_specified:-0} == 0)); then
+    echo "desktop_specified is 0 (or unset)"
+    cat <<USAGE
 Desktops: 
     terminal
     weston
@@ -31,17 +46,11 @@ Desktops:
     pantheon 
     enlightenment
 
-Options:
-  -h, --height N          Window height in pixels (implies windowed mode)
-  -c, --cleanlogs         Clear old log files
-  -l, --list              List supported desktops
-  -n, --dry-run           Print the command instead of running it
-  -s, --scale N           Output scale factor (default 1)
-  -t, --terminal <name>   Specify default terminal emulator (default $WSL_DT_TERMINAL)
-  --help                  Show this help
-  -W, --windowed          Run as a window on the root Wayland server
-  -w, --width N           Window width in pixels  (implies windowed mode)
 USAGE
+  fi
+
+  "$launch_script"
+  exit 0
 }
 
 declare -A SESSION=(
@@ -76,6 +85,8 @@ export WSL_DT_WIDTH=1024
 export WSL_DT_HEIGHT=768
 export WSL_DT_SCALE=1
 export WSL_DT_DRY=0
+
+desktop_specified=0
 
 while [ $# -gt 0 ]; do
   case $1 in
@@ -120,13 +131,9 @@ while [ $# -gt 0 ]; do
     printf '%s\n' "${!SESSION[@]}" | sort
     exit 0
     ;;
-  --help)
-    usage
-    exit 0
-    ;;
   -*)
     echo "Unknown option: $1" >&2
-    usage >&2
+    desktop_usage >&2
     exit 2
     ;;
   *)
@@ -141,12 +148,12 @@ if [ $# -gt 0 ]; then
   shift
 else
   echo "Unspecified action" >&2
-  usage >&2
+  desktop_usage >&2
   exit 2
 fi
 
 case "$WSL_DT_ACTION" in
-start | stop | restart | status)
+help | start | stop | restart | status)
   [[ -n "${WSL_DT_DEBUG:-}" ]] && echo "Valid action: $WSL_DT_ACTION"
   ;;
 *)
@@ -158,18 +165,21 @@ esac
 if [ $# -gt 0 ]; then
   WSL_DT=$1
   shift
+  desktop_specified=1
 fi
+
+launch_args="$@"
 
 export WSL_DT_UNIT="${WSL_DT}.service"
 
 export WSL_DT_DESKTOP_DIR="$WSL_DT_ROOT_DIR/$WSL_DT"
+launch_script="$WSL_DT_DESKTOP_DIR/desktop_launch.bash"
 
 function desktop_start {
-  launch_script="$WSL_DT_DESKTOP_DIR/desktop_launch.bash"
   [[ -n "${WSL_DT_DEBUG:-}" ]] && echo "launch_script=$launch_script"
   if [[ -f "$launch_script" && -x "$launch_script" ]]; then
     [[ -n "${WSL_DT_DEBUG:-}" ]] && echo "Launching $WSL_DT desktop ..."
-    "$launch_script" "$@"
+    "$launch_script" $launch_args
     [[ -n "${WSL_DT_DEBUG:-}" ]] && echo "Desktop $WSL_DT completed $?"
     exit $?
   else
@@ -188,9 +198,13 @@ function desktop_restart {
 
 function desktop_status {
   systemctl --user status $WSL_DT_UNIT --no-pager -n 5
+  journalctl --user -u ${WSL_DT}.service -n 50 --no-pager
 }
 
 case "$WSL_DT_ACTION" in
+help)
+  desktop_usage
+  ;;
 start)
   desktop_start
   ;;
