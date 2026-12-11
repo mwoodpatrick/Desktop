@@ -2,22 +2,21 @@
 set -euo pipefail
 
 ensure_writable_x11_dir() {
-  local top_opts
-  top_opts="$(findmnt -no OPTIONS /tmp/.X11-unix 2>/dev/null | tail -n 1 || true)"
-
-  if [[ "$top_opts" != *rw* ]]; then
-    # Peel off any stacked read-only WSLg bind mount(s)
-    while [[ "$(findmnt -no OPTIONS /tmp/.X11-unix 2>/dev/null | tail -n 1 || true)" == *ro* ]]; do
-      sudo umount -l /tmp/.X11-unix 2>/dev/null || break
-    done
-
-    sudo mkdir -p /tmp/.X11-unix
-    sudo mount -t tmpfs -o mode=1777,nosuid,nodev tmpfs /tmp/.X11-unix
+  if [[ ! -d /tmp/.X11-unix || ! -w /tmp/.X11-unix ]]; then
+    echo "Error: /tmp/.X11-unix is not writable (check systemctl status tmp-.X11\\x2dunix.mount)" >&2
+    return 1
   fi
+}
 
-  sudo chmod 1777 /tmp/.X11-unix
-  if [[ -S /mnt/wslg/.X11-unix/X0 && ! -e /tmp/.X11-unix/X0 ]]; then
-    sudo ln -sf /mnt/wslg/.X11-unix/X0 /tmp/.X11-unix/X0
+resolve_nix_bin() {
+  local bin_name="$1"
+  local pkg_attr="$2"
+  local resolved
+
+  if resolved="$(command -v "$bin_name" 2>/dev/null)"; then
+    readlink -f "$resolved"
+  else
+    echo "$(nix build --no-link --print-out-paths "nixpkgs#$pkg_attr")/bin/$bin_name"
   fi
 }
 
@@ -31,11 +30,20 @@ start_nested_x11() {
   chmod 755 "$xinitrc"
 
   ensure_writable_x11_dir
-  wait_for_weston "$wayland_sock" 100
+  # wait_for_weston "$wayland_sock" 100
 
   local xwayland_bin xinit_bin
   xwayland_bin="$(resolve_nix_bin Xwayland xwayland)"
   xinit_bin="$(resolve_nix_bin xinit xorg.xinit)"
+
+  # Create an executable wrapper so Xwayland logs go to Xwayland.log without -logfile
+  xwayland_wrap="$logdir/xwayland-wrapper.sh"
+  cat > "$xwayland_wrap" << EOF
+#!/usr/bin/env bash
+# exec "$xwayland_bin" "$DISPLAY" -rootless -shm > "$logdir/Xwayland.log" 2>&1
+exec "$xwayland_bin" "$DISPLAY" -decorate > "$logdir/Xwayland.log" 2>&1
+EOF
+  chmod 755 "$xwayland_wrap"
 
   # Clean up any stale X11 lock/socket for the target display (e.g., :1)
   local disp_num="${x_display#:}"
@@ -45,7 +53,7 @@ start_nested_x11() {
   WAYLAND_DISPLAY="$wayland_sock" \
   DISPLAY="$x_display" \
     "$xinit_bin" "$xinitrc" -- \
-      "$xwayland_bin" "$x_display" -rootless -logfile "$logdir/Xwayland.log" \
+      "$xwayland_wrap" "$x_display" -rootless \
     > >(tee "$logdir/xinit.log") 2>&1 &
 }
 

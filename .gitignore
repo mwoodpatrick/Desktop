@@ -9,3 +9,4 @@ result-*
 **/.nixos-test-history
 **/*.log
 weston/weston.ini
+weston/desktop.env

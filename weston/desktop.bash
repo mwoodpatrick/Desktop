@@ -1,5 +1,5 @@
 #! /usr/bin/env nix-shell
-#! nix-shell -i bash -p weston xwayland xinit openbox vanilla-dmz
+#! nix-shell -i bash -p weston xwayland xinit xcalc xterm openbox vanilla-dmz
 # Launch a NixOS GUI desktop nested inside the WSL-2 (WSLg) Wayland server.
 set -euo pipefail
 
