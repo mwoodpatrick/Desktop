@@ -53,31 +53,33 @@ USAGE
 
 function weston::start {
   # TODO: add  --xwayland
-  args=(
+  cmd=(
+    weston
     --config=$WSL_DT_DESKTOP_DIR/weston.ini
     --backend=wayland
     --socket="nested-$WSL_DT"
     --scale="$WSL_DT_SCALE"
+    --log=$WSL_DT_LOG_DIR/weston-test.log
   )
 
   if [ "$WSL_DT_FULLSCREEN" = 1 ]; then
-    args+=(--fullscreen)
+    cmd+=(--fullscreen)
   else
-    args+=(--width="$WSL_DT_WIDTH" --height="$WSL_DT_HEIGHT")
+    cmd+=(--width="$WSL_DT_WIDTH" --height="$WSL_DT_HEIGHT")
   fi
 
-  args+=(--shell="$WSL_DT_SHELL")
+  cmd+=(--shell="$WSL_DT_SHELL")
 
   if [[ "${WSL_DT_SHELL:-}" == "lua" ]]; then
     echo "WSL_DT_SHELL is lua"
-    args+=(--lua-script="$WSL_DT_LUA_SCRIPT")
+    cmd+=(--lua-script="$WSL_DT_LUA_SCRIPT")
   fi
 
   if [ "$WSL_DT_DRY" = 1 ]; then
-    echo "--dry specified $WSL_DT desktop launch args: ${args[*]}"
+    echo "--dry specified $WSL_DT desktop launch command: ${cmd[*]}"
     exit 0
   else
-    echo "launching $WSL_DT desktop with args: ${args[*]}"
+    echo "launching $WSL_DT desktop with command: ${cmd[*]}"
   fi
 
   # TODO: $XDG_CONFIG_HOME/systemd/user/ does not seem to work
@@ -90,7 +92,8 @@ function weston::start {
   if OUTPUT=$(systemd-analyze --user verify "$systemdir/$WSL_DT_UNIT" 2>&1); then
     [[ -n "${WSL_DT_DEBUG:-}" ]] && echo "OK: $WSL_DT_UNIT verified cleanly."
     systemctl --user daemon-reload
-    systemctl --user set-environment WESTON_ARGS="${args[*]}"
+    systemctl --user set-environment WSL_DT="${WSL_DT}"
+    systemctl --user set-environment WSL_DT_CMD="${cmd[*]}"
     [[ -n "${WSL_DT_DEBUG:-}" ]] && systemctl --user show-environment
     systemctl --user restart $WSL_DT_UNIT
     # systemctl --user status $WSL_DT_UNIT --no-pager

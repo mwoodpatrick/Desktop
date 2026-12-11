@@ -1,3 +1,4 @@
+
 [launcher]
 icon=/etc/profiles/per-user/mwoodpatrick/share/icons/hicolor/32x32/apps/com.mitchellh.ghostty.png
 path=/etc/profiles/per-user/mwoodpatrick/bin/ghostty --gtk-single-instance=false
@@ -5,3 +6,6 @@ path=/etc/profiles/per-user/mwoodpatrick/bin/ghostty --gtk-single-instance=false
 [launcher]
 icon=/etc/profiles/per-user/mwoodpatrick/share/icons/hicolor/32x32/apps/firefox.png
 path=/usr/bin/env MOZ_ENABLE_WAYLAND=1 GDK_BACKEND=wayland /etc/profiles/per-user/mwoodpatrick/bin/firefox --new-instance
+
+[autolaunch]
+path=$WSL_DT_DIR/autostart.bash
