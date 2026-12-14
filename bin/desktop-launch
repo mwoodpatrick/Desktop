@@ -1,11 +1,88 @@
 #!/usr/bin/env bash
 # Launch a NixOS GUI desktop nested inside the WSL-2 (WSLg) Wayland server.
 # TODO:
-#   Add debuggin option
+#   Add debugging option
 #   Add action to start, stop, restart, status
+
 set -euo pipefail
 
-export WSL_DT_TERMINAL="ghostty"
+desktop_specified=0
+
+# -------------------------------------------------
+# Default runtime parameters (can be overridden by options)
+# -------------------------------------------------
+WSL_DT="${WSL_DT:-terminal}"
+WSL_DT_FULLSCREEN="${WSL_DT_FULLSCREEN:-1}"
+WSL_DT_WIDTH="${WSL_DT_WIDTH:-1024}"
+WSL_DT_HEIGHT="${WSL_DT_HEIGHT:-768}"
+WSL_DT_SCALE="${WSL_DT_SCALE:-1}"
+WSL_DT_DRY="${WSL_DT_DRY:-0}"
+
+export WSL_DT_TERMINAL="${WSL_DT_TERMINAL:-ghostty}"
+export WSL_DT_LOG_ROOT="${XDG_DATA_HOME:-$HOME/.local/share}/Desktop"
+export WSL_DT_LOG_DIR="${WSL_DT_LOG_ROOT}/$(date +\"%Y-%m-%d_%H-%M-%S\")"
+export WSL_DT_LOG="${WSL_DT_LOG_DIR}/run-nested-server.log"
+# Determine the repository root directory, using realpath if available
+if command -v realpath >/dev/null 2>&1; then
+  export WSL_DT_ROOT_DIR="${WSL_DT_ROOT_DIR:-$(dirname "$(dirname "$(realpath "${BASH_SOURCE[0]}")")")}"
+else
+  export WSL_DT_ROOT_DIR="${WSL_DT_ROOT_DIR:-$(dirname "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")")}"
+fi
+
+# -------------------------------------------------
+# Logging & debugging helpers
+# -------------------------------------------------
+
+function error() {
+  printf '%s\n' "$*" >&2
+  exit 1
+}
+
+function debug() {
+  if [[ -n "${WSL_DT_DEBUG:-}" ]]; then
+    printf '%s\n' "$*"
+  fi
+}
+
+if [[ -n "${WSL_DT_DEBUG:-}" ]]; then
+  printf 'Command: %q' "$0"
+  printf ' %q' "$@"
+  printf '\n'
+  set -x
+fi
+
+# -------------------------------------------------
+# Prepare log directory (quietly)
+# -------------------------------------------------
+mkdir -p "${WSL_DT_LOG_DIR}"
+rm -f "${WSL_DT_LOG_ROOT}/logs"
+ln -sfn "${WSL_DT_LOG_DIR}" "${WSL_DT_LOG_ROOT}/logs"
+exec > >(tee "${WSL_DT_LOG}") 2>&1
+
+# -------------------------------------------------
+# Default Wayland environment (WSLg provides parent server)
+# -------------------------------------------------
+export XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"
+export WAYLAND_DISPLAY="${WAYLAND_DISPLAY:-wayland-0}"
+
+# -------------------------------------------------
+# Desktop mapping
+# -------------------------------------------------
+declare -A SESSION=(
+  [gnome]=gnome-session
+  [plasma]=startplasma-wayland
+  [xfce]=startxfce4
+  [cinnamon]=cinnamon-session
+  [mate]=mate-session
+  [lxqt]=startlxqt
+  [budgie]=budgie-desktop
+  [pantheon]=gala
+  [enlightenment]=enlightenment_start
+)
+
+# -------------------------------------------------
+# Usage helper
+# -------------------------------------------------
 
 desktop_usage() {
   cat <<USAGE
@@ -30,78 +107,42 @@ Options:
   -w, --width N           Window width in pixels  (implies windowed mode)
 
 USAGE
-  if ((${desktop_specified:-0} == 0)); then
-    echo "desktop_specified is 0 (or unset)"
-    cat <<USAGE
-Desktops: 
+  if ((desktop_specified == 0)); then
+    cat <<'DESKTOPS'
+Desktops:
     terminal
     weston
-    gnome 
-    plasma 
-    xfce 
-    cinnamon 
-    mate 
-    lxqt 
-    budgie 
-    pantheon 
+    gnome
+    plasma
+    xfce
+    cinnamon
+    mate
+    lxqt
+    budgie
+    pantheon
     enlightenment
-
-USAGE
+DESKTOPS
+  else
+    if declare -F "${WSL_DT}::usage" >/dev/null 2>&1; then
+      "${WSL_DT}::usage"
+    else
+      error "Usage function '${WSL_DT}::usage' not found" >&2
+    fi
   fi
-
-  if [[ -n "${launch_script:-}" && -e "$launch_script" ]]; then
-    "$launch_script"
-  fi
-
   exit 0
 }
 
-declare -A SESSION=(
-  [gnome]=gnome-session [plasma]=startplasma-wayland [xfce]=startxfce4
-  [cinnamon]=cinnamon-session [mate]=mate-session [lxqt]=startlxqt
-  [budgie]=budgie-desktop [pantheon]=gala [enlightenment]=enlightenment_start
-)
-
-export WSL_DT_LOG_ROOT="$XDG_DATA_HOME/Desktop"
-export WSL_DT_LOG_DIR="$WSL_DT_LOG_ROOT/$(date +"%Y-%m-%d_%H-%M-%S")"
-export WSL_DT_LOG="$WSL_DT_LOG_DIR/run-nested-server.log"
-mkdir -p "$WSL_DT_LOG_DIR"
-rm -f "$WSL_DT_LOG_ROOT/logs"
-ln -s $WSL_DT_LOG_DIR "$WSL_DT_LOG_ROOT/logs"
-exec > >(tee "$WSL_DT_LOG") 2>&1
-
-[[ -n "${WSL_DT_DEBUG:-}" ]] && printf 'Command: %q' "$0"
-[[ -n "${WSL_DT_DEBUG:-}" ]] && printf ' %q' "$@"
-[[ -n "${WSL_DT_DEBUG:-}" ]] && printf '\n'
-
-export WSL_DT_ROOT_DIR="$(dirname $(dirname "$(realpath "${BASH_SOURCE[0]}")"))"
-
-[[ -n "${WSL_DT_DEBUG:-}" ]] && set -x
-
-# WSLg provides the parent Wayland server
-export XDG_RUNTIME_DIR=${XDG_RUNTIME_DIR:-/run/user/$(id -u)}
-export WAYLAND_DISPLAY=${WAYLAND_DISPLAY:-wayland-0}
-export WSL_DT="terminal"
-# [ghostty config](https://ghostty.org/docs/config/reference)
-export WSL_DT_FULLSCREEN=1
-export WSL_DT_WIDTH=1024
-export WSL_DT_HEIGHT=768
-export WSL_DT_SCALE=1
-export WSL_DT_DRY=0
-
-desktop_specified=0
-
-while [ $# -gt 0 ]; do
+# -------------------------------------------------
+# Option parsing
+# -------------------------------------------------
+while (($#)); do
   case $1 in
-  -W | --windowed)
-    WSL_DT_FULLSCREEN=0
-    ;;
+  -W | --windowed) WSL_DT_FULLSCREEN=0 ;;
   -w | --width)
     WSL_DT_WIDTH=${2:?missing width}
     shift
     [[ $WSL_DT_WIDTH =~ ^[0-9]+$ ]] || {
-      echo "width must be integer" >&2
-      exit 2
+      error "width must be integer" >&2
     }
     WSL_DT_FULLSCREEN=0
     ;;
@@ -109,8 +150,7 @@ while [ $# -gt 0 ]; do
     WSL_DT_HEIGHT=${2:?missing height}
     shift
     [[ $WSL_DT_HEIGHT =~ ^[0-9]+$ ]] || {
-      echo "height must be integer" >&2
-      exit 2
+      error "height must be integer" >&2
     }
     WSL_DT_FULLSCREEN=0
     ;;
@@ -118,8 +158,7 @@ while [ $# -gt 0 ]; do
     WSL_DT_SCALE=${2:?missing scale}
     shift
     [[ $WSL_DT_SCALE =~ ^[0-9]+$ ]] || {
-      echo "scale must be integer" >&2
-      exit 2
+      error "scale must be integer" >&2
     }
     ;;
   -t | --terminal)
@@ -134,98 +173,113 @@ while [ $# -gt 0 ]; do
   -*)
     echo "Unknown option: $1" >&2
     desktop_usage >&2
-    exit 2
+    exit 1 
     ;;
-  *)
-    break
-    ;;
+  *) break ;;
   esac
   shift
 done
 
-if [ $# -gt 0 ]; then
+# -------------------------------------------------
+# Action & desktop selection
+# -------------------------------------------------
+if (($#)); then
   export WSL_DT_ACTION=$1
   shift
 else
   echo "Unspecified action" >&2
   desktop_usage >&2
-  exit 2
+  exit 1 
 fi
 
 case "$WSL_DT_ACTION" in
-clean | help | start | stop | restart | status)
-  [[ -n "${WSL_DT_DEBUG:-}" ]] && echo "Valid action: $WSL_DT_ACTION"
-  ;;
+clean | help | start | stop | restart | status) ;;
 *)
-  echo "Invalid action: $WSL_DT_ACTION should be one of {start|stop|restart|status}" >&2
-  exit 1
+  error "Invalid action: $WSL_DT_ACTION" >&2
   ;;
 esac
 
-if [ $# -gt 0 ]; then
+if (($#)); then
   WSL_DT=$1
   shift
   desktop_specified=1
 fi
 
-launch_args="$@"
-
 export WSL_DT_UNIT="${WSL_DT}.service"
+export WSL_DT_DESKTOP_DIR="${WSL_DT_ROOT_DIR}/${WSL_DT}"
+utils="${WSL_DT_DESKTOP_DIR}/utils.bash"
 
-export WSL_DT_DESKTOP_DIR="$WSL_DT_ROOT_DIR/$WSL_DT"
-launch_script="$WSL_DT_DESKTOP_DIR/desktop_launch.bash"
+if [[ -f "$utils" && -r "$utils" ]]; then
+  source "$utils" "$@"
+else
+  error "Error: Script not found or not readable: $utils" >&2
+fi
 
-function clean_logs {
-  rm -rf $WSL_DT_LOG_ROOT/*
+# -------------------------------------------------
+# Helper functions (use `local` and proper quoting)
+# -------------------------------------------------
+clean_logs() {
+  debug "Removing all logs under $WSL_DT_LOG_ROOT"
+  rm -rf "${WSL_DT_LOG_ROOT:?}"/*
 }
 
-function desktop_start {
-  [[ -n "${WSL_DT_DEBUG:-}" ]] && echo "launch_script=$launch_script"
-  if [[ -f "$launch_script" && -x "$launch_script" ]]; then
-    [[ -n "${WSL_DT_DEBUG:-}" ]] && echo "Launching $WSL_DT desktop ..."
-    "$launch_script" $launch_args
-    [[ -n "${WSL_DT_DEBUG:-}" ]] && echo "Desktop $WSL_DT completed $?"
-    exit $?
+desktop_start() {
+  debug "Launching $WSL_DT desktop ..."
+
+  if declare -F "${WSL_DT}::start" >/dev/null 2>&1; then
+    "${WSL_DT}::start"
   else
-    echo "Unsupported desktop: $WSL_DT" >&2
-    exit 2
+    error "function '${WSL_DT}::start' not found" >&2
+  fi
+
+  if [ "$WSL_DT_DRY" = 1 ]; then
+    echo "--dry specified $WSL_DT desktop launch command: $WSL_DT_CMD"
+    exit 0
+  else
+    echo "launching $WSL_DT desktop with command: $WSL_DT_CMD"
+  fi
+
+  # TODO: $XDG_CONFIG_HOME/systemd/user/ does not seem to work
+  systemdir="${HOME}/.config/systemd/user"
+  mkdir -p "$systemdir"
+  cp -sf "$WSL_DT_DESKTOP_DIR/$WSL_DT_UNIT" "$systemdir"
+
+  debug "Starting $WSL_DT Desktop service"
+
+  if OUTPUT=$(systemd-analyze --user verify "$systemdir/$WSL_DT_UNIT" 2>&1); then
+    debug "OK: $WSL_DT_UNIT verified cleanly."
+    systemctl --user daemon-reload
+    systemctl --user set-environment WSL_DT="${WSL_DT}"
+    systemctl --user set-environment WSL_DT_CMD="$WSL_DT_CMD"
+    [[ -n "${WSL_DT_DEBUG:-}" ]] && systemctl --user show-environment
+    systemctl --user restart $WSL_DT_UNIT
+    # systemctl --user status $WSL_DT_UNIT --no-pager
+    systemctl --user status $WSL_DT_UNIT --no-pager -n 5
+  else
+    error "ERROR: Verification failed for $WSL_DT_UNIT: $OUTPUT" >&2
   fi
 }
 
-function desktop_stop {
-  systemctl --user stop $WSL_DT_UNIT
+desktop_stop() { systemctl --user stop "${WSL_DT_UNIT}"; }
+
+desktop_restart() { systemctl --user restart "${WSL_DT_UNIT}"; }
+
+desktop_status() {
+  systemctl --user status "${WSL_DT_UNIT}" --no-pager -n 5
+  journalctl --user -u "${WSL_DT}.service" -n 50 --no-pager
 }
 
-function desktop_restart {
-  systemctl --user restart $WSL_DT_UNIT
-}
-
-function desktop_status {
-  systemctl --user status $WSL_DT_UNIT --no-pager -n 5
-  journalctl --user -u ${WSL_DT}.service -n 50 --no-pager
-}
-
+# -------------------------------------------------
+# Dispatch action
+# -------------------------------------------------
 case "$WSL_DT_ACTION" in
-clean)
-  clean_logs
-  ;;
-help)
-  desktop_usage
-  ;;
-start)
-  desktop_start
-  ;;
-stop)
-  desktop_stop
-  ;;
-restart)
-  desktop_restart
-  ;;
-status)
-  desktop_status
-  ;;
+clean) clean_logs ;;
+help) desktop_usage ;;
+start) desktop_start ;;
+stop) desktop_stop ;;
+restart) desktop_restart ;;
+status) desktop_status ;;
 *)
-  echo "Unsupported action: $WSL_DT_ACTION should be one of {start|stop|restart|status}" >&2
-  exit 1
+  error "Unsupported action: $WSL_DT_ACTION" >&2
   ;;
 esac
