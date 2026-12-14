@@ -16,15 +16,15 @@ function wait_for_xwayland() {
 set -x
 
 # --xwayland
-export WSL_DT_CMD="weston --config=/mnt/wsl/projects/git/dotfiles/Desktop/weston/weston.ini --backend=wayland --socket=nested-weston --scale=1  --log=/mnt/wsl/projects/data/Desktop/logs/weston.log --fullscreen --shell=desktop"
+export WSL_DT_CMD=${WSL_DT_CMD:-"weston --config=/mnt/wsl/projects/git/dotfiles/Desktop/weston/weston.ini --backend=wayland --socket=nested-weston --scale=1  --log=/mnt/wsl/projects/data/Desktop/logs/weston.log --fullscreen --shell=desktop")}
 export WSL_DT_DIR="$(dirname "$(realpath "${BASH_SOURCE[0]}")")"
 export WAYLAND_DISPLAY=wayland-0
 export DISPLAY=:1
 export XCURSOR_THEME=Vanilla-DMZ
 export DMZ_ICON="$(find /nix/store -maxdepth 4 -path "*/share/icons/Vanilla-DMZ" -print -quit 2>/dev/null)"
 export XCURSOR_PATH="$(dirname "$DMZ_ICON")"
-#
-# echo "launching desktop session: WSL_DT_DIR=$WSL_DT_DIR WSL_DT_DIR=$WSL_DT_CMD"
+
+echo "launching desktop session: WSL_DT_DIR=$WSL_DT_DIR WSL_DT_DIR=$WSL_DT_CMD"
 which Xwayland
 which weston
 env >$WSL_DT_DIR/desktop.env

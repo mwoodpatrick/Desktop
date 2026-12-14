@@ -1,6 +1,6 @@
 [Unit]
-# Nested Weston compositor running on top of WSLg's wayland-0
-Description=Nested Weston Wayland Compositor (nix shell)
+# Nested Wayland compositor running on top of WSLg's wayland-0
+Description=Nested Wayland Compositor (nix shell)
 After=default.target
 # Allow up to 5 restarts within 60 seconds before marking failed
 StartLimitIntervalSec=60
@@ -11,11 +11,11 @@ Type=simple
 ExecStartPre=/usr/bin/env bash -c 'mkdir -p "$XDG_RUNTIME_DIR"; [ -d /mnt/wslg/runtime-dir ] && ln -sf /mnt/wslg/runtime-dir/wayland-0* "$XDG_RUNTIME_DIR/"; rm -f "$XDG_RUNTIME_DIR/wayland-1" "$XDG_RUNTIME_DIR/wayland-1.lock"'
 ; Semicolon comments are also valid in systemd unit files
 ; saved args  --backend=wayland --socket=nested-weston --scale=1 --fullscreen
-ExecStart=$XDG_CONFIG_HOME/Desktop/$WSL_DT/desktop.bash
+ExecStart=/usr/bin/env ${XDG_CONFIG_HOME}/Desktop/${WSL_DT}/desktop.bash
 Restart=on-failure
 RestartSec=2
 
-# Restart automatically if weston crashes or exits non-zero (use "always" to restart even on clean exit)
+# Restart automatically if compositor crashes or exits non-zero (use "always" to restart even on clean exit)
 Restart=on-failure
 RestartSec=2
 

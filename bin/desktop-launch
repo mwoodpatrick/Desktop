@@ -6,6 +6,17 @@
 
 set -euo pipefail
 
+function on_error() {
+  local exit_code=$?
+  local line_no=${BASH_LINENO[0]}
+  local src_file=${BASH_SOURCE[1]:-${BASH_SOURCE[0]}}
+  printf 'ERROR: %s:%s: command `%s` exited with status %d\n' \
+    "$src_file" "$line_no" "$BASH_COMMAND" "$exit_code" >&2
+  exit "$exit_code"
+}
+
+trap on_error ERR
+
 desktop_specified=0
 
 # -------------------------------------------------
@@ -20,8 +31,6 @@ WSL_DT_DRY="${WSL_DT_DRY:-0}"
 
 export WSL_DT_TERMINAL="${WSL_DT_TERMINAL:-ghostty}"
 export WSL_DT_LOG_ROOT="${XDG_DATA_HOME:-$HOME/.local/share}/Desktop"
-export WSL_DT_LOG_DIR="${WSL_DT_LOG_ROOT}/$(date +\"%Y-%m-%d_%H-%M-%S\")"
-export WSL_DT_LOG="${WSL_DT_LOG_DIR}/run-nested-server.log"
 # Determine the repository root directory, using realpath if available
 if command -v realpath >/dev/null 2>&1; then
   export WSL_DT_ROOT_DIR="${WSL_DT_ROOT_DIR:-$(dirname "$(dirname "$(realpath "${BASH_SOURCE[0]}")")")}"
@@ -34,7 +43,7 @@ fi
 # -------------------------------------------------
 
 function error() {
-  printf '%s\n' "$*" >&2
+  printf 'Error: %s\n' "$*" >&2
   exit 1
 }
 
@@ -54,6 +63,8 @@ fi
 # -------------------------------------------------
 # Prepare log directory (quietly)
 # -------------------------------------------------
+export WSL_DT_LOG_DIR="${WSL_DT_LOG_ROOT}/$(date +\"%Y-%m-%d_%H-%M-%S\")"
+export WSL_DT_LOG="${WSL_DT_LOG_DIR}/run-nested-server.log"
 mkdir -p "${WSL_DT_LOG_DIR}"
 rm -f "${WSL_DT_LOG_ROOT}/logs"
 ln -sfn "${WSL_DT_LOG_DIR}" "${WSL_DT_LOG_ROOT}/logs"
@@ -84,7 +95,7 @@ declare -A SESSION=(
 # Usage helper
 # -------------------------------------------------
 
-desktop_usage() {
+function desktop_usage() {
   cat <<USAGE
 Usage: ${0##*/} [options] <action> [<desktop>] [<session args> ...]
        ${0##*/} --list
@@ -173,7 +184,7 @@ while (($#)); do
   -*)
     echo "Unknown option: $1" >&2
     desktop_usage >&2
-    exit 1 
+    exit 1
     ;;
   *) break ;;
   esac
@@ -189,15 +200,8 @@ if (($#)); then
 else
   echo "Unspecified action" >&2
   desktop_usage >&2
-  exit 1 
+  exit 1
 fi
-
-case "$WSL_DT_ACTION" in
-clean | help | start | stop | restart | status) ;;
-*)
-  error "Invalid action: $WSL_DT_ACTION" >&2
-  ;;
-esac
 
 if (($#)); then
   WSL_DT=$1
@@ -207,23 +211,24 @@ fi
 
 export WSL_DT_UNIT="${WSL_DT}.service"
 export WSL_DT_DESKTOP_DIR="${WSL_DT_ROOT_DIR}/${WSL_DT}"
+
 utils="${WSL_DT_DESKTOP_DIR}/utils.bash"
 
 if [[ -f "$utils" && -r "$utils" ]]; then
-  source "$utils" "$@"
+  debug "Using desktop utils: $utils"
 else
-  error "Error: Script not found or not readable: $utils" >&2
+  error "Invalid desktop, utils script not found or not readable: $utils" >&2
 fi
 
 # -------------------------------------------------
 # Helper functions (use `local` and proper quoting)
 # -------------------------------------------------
-clean_logs() {
+function clean_logs() {
   debug "Removing all logs under $WSL_DT_LOG_ROOT"
   rm -rf "${WSL_DT_LOG_ROOT:?}"/*
 }
 
-desktop_start() {
+function desktop_start() {
   debug "Launching $WSL_DT desktop ..."
 
   if declare -F "${WSL_DT}::start" >/dev/null 2>&1; then
@@ -242,7 +247,7 @@ desktop_start() {
   # TODO: $XDG_CONFIG_HOME/systemd/user/ does not seem to work
   systemdir="${HOME}/.config/systemd/user"
   mkdir -p "$systemdir"
-  cp -sf "$WSL_DT_DESKTOP_DIR/$WSL_DT_UNIT" "$systemdir"
+  cp -sf "$WSL_DT_ROOT_DIR/wayland.service" "$systemdir/$WSL_DT_UNIT"
 
   debug "Starting $WSL_DT Desktop service"
 
@@ -256,19 +261,20 @@ desktop_start() {
     # systemctl --user status $WSL_DT_UNIT --no-pager
     systemctl --user status $WSL_DT_UNIT --no-pager -n 5
   else
-    error "ERROR: Verification failed for $WSL_DT_UNIT: $OUTPUT" >&2
+    error "Verification failed for $WSL_DT_UNIT: $OUTPUT" >&2
   fi
 }
 
-desktop_stop() { systemctl --user stop "${WSL_DT_UNIT}"; }
+function desktop_stop() { systemctl --user stop "${WSL_DT_UNIT}"; }
 
-desktop_restart() { systemctl --user restart "${WSL_DT_UNIT}"; }
+function desktop_restart() { systemctl --user restart "${WSL_DT_UNIT}"; }
 
-desktop_status() {
+function desktop_status() {
   systemctl --user status "${WSL_DT_UNIT}" --no-pager -n 5
   journalctl --user -u "${WSL_DT}.service" -n 50 --no-pager
 }
 
+source "$utils" "$@"
 # -------------------------------------------------
 # Dispatch action
 # -------------------------------------------------

@@ -33,14 +33,18 @@ function weston::start {
     error "Error: Weston config not found at $WSL_DT_DESKTOP_DIR/weston.ini" >&2
   fi
 
+  if [[ ! -d "$WSL_DT_LOG_DIR" ]]; then
+    error "Error: Weston log directory not found at $WSL_DT_LOG_DIR" >&2
+  fi
+
   cmd=(
     weston
     --config=$WSL_DT_DESKTOP_DIR/weston.ini
     --backend=wayland
     --socket="nested-$WSL_DT"
     --scale="$WSL_DT_SCALE"
-    --log=$WSL_DT_LOG_DIR/weston-test.log
   )
+    # --log=$WSL_DT_LOG_DIR/launch_weston.log
 
   if [ "$WSL_DT_FULLSCREEN" = 1 ]; then
     cmd+=(--fullscreen)
